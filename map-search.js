@@ -29,28 +29,41 @@
   var DEBOUNCE_MS = 250;
   var LIMIT = 6;
 
+  // Colours come from custom properties with light defaults, so the widget reads the
+  // same on every page unless a page re-themes it. A page with a dark mode sets them
+  // under its own prefers-color-scheme rule, e.g.
+  //   .map-search { --ms-bg: #1a1a19; --ms-fg: #fff; --ms-border: rgba(255,255,255,.1);
+  //                 --ms-rule: #2c2c2a; --ms-hover: rgba(57,135,229,.2); --ms-muted: #898781;
+  //                 --ms-credit-bg: #0d0d0d; --ms-scheme: dark; }
+  // Every colour is set explicitly rather than inherited: inheriting is what made the
+  // results white-on-white on a dark page.
   var CSS = [
-    ".ms-wrap{position:relative;font:inherit}",
+    ".ms-wrap{position:relative;font:inherit;color-scheme:var(--ms-scheme,light)}",
     ".ms-input{width:100%;box-sizing:border-box;padding:7px 28px 7px 10px;",
-    "  border:1px solid #c6c6c6;border-radius:4px;background:#fff;font-size:13px;",
-    "  font-family:inherit;color:#111}",
-    ".ms-input:focus{outline:2px solid #2a78d6;outline-offset:-1px;border-color:#2a78d6}",
+    "  border:1px solid var(--ms-border,#c6c6c6);border-radius:4px;background:var(--ms-bg,#fff);",
+    "  font-size:13px;font-family:inherit;color:var(--ms-fg,#111)}",
+    ".ms-input:focus{outline:2px solid var(--ms-accent,#2a78d6);outline-offset:-1px;",
+    "  border-color:var(--ms-accent,#2a78d6)}",
+    // The widget draws its own clear button; the browser's search-field one doubled it.
+    ".ms-input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}",
     ".ms-clear{position:absolute;top:50%;right:6px;transform:translateY(-50%);border:0;",
-    "  background:none;cursor:pointer;font-size:15px;line-height:1;color:#777;padding:2px 4px}",
-    ".ms-clear:hover{color:#111}",
+    "  background:none;cursor:pointer;font-size:15px;line-height:1;color:var(--ms-muted,#777);padding:2px 4px}",
+    ".ms-clear:hover{color:var(--ms-fg,#111)}",
     ".ms-list{position:absolute;z-index:1200;left:0;right:0;top:calc(100% + 3px);margin:0;",
-    "  padding:0;list-style:none;background:#fff;border:1px solid #c6c6c6;border-radius:4px;",
+    "  padding:0;list-style:none;background:var(--ms-bg,#fff);color:var(--ms-fg,#111);",
+    "  border:1px solid var(--ms-border,#c6c6c6);border-radius:4px;",
     "  box-shadow:0 4px 14px rgba(0,0,0,.16);max-height:260px;overflow:auto}",
     ".ms-list[hidden]{display:none}",
-    ".ms-item{padding:7px 10px;font-size:13px;cursor:pointer;border-bottom:1px solid #f0f0f0}",
+    ".ms-item{padding:7px 10px;font-size:13px;cursor:pointer;color:var(--ms-fg,#111);",
+    "  border-bottom:1px solid var(--ms-rule,#f0f0f0)}",
     ".ms-item:last-child{border-bottom:0}",
-    ".ms-item.ms-on,.ms-item:hover{background:#eaf2fd}",
+    ".ms-item.ms-on,.ms-item:hover{background:var(--ms-hover,#eaf2fd)}",
     ".ms-item b{font-weight:600}",
-    ".ms-item span{display:block;color:#666;font-size:11px;margin-top:1px}",
-    ".ms-note{padding:7px 10px;font-size:12px;color:#666}",
-    ".ms-credit{padding:5px 10px;font-size:10px;color:#888;border-top:1px solid #f0f0f0;",
-    "  background:#fafafa}",
-    ".ms-credit a{color:#888}"
+    ".ms-item span{display:block;color:var(--ms-muted,#666);font-size:11px;margin-top:1px}",
+    ".ms-note{padding:7px 10px;font-size:12px;color:var(--ms-muted,#666)}",
+    ".ms-credit{padding:5px 10px;font-size:10px;color:var(--ms-muted,#888);",
+    "  border-top:1px solid var(--ms-rule,#f0f0f0);background:var(--ms-credit-bg,#fafafa)}",
+    ".ms-credit a{color:inherit}"
   ].join("");
 
   function injectCss() {
