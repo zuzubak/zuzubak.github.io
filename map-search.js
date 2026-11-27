@@ -14,11 +14,15 @@
          onSelect: function (r) { ... } // {lat, lon, label, bbox|null}
        });
 
-   Geocoding is Photon (komoot), which is built for type-ahead and needs no key,
-   falling back to Nominatim when Photon is unreachable. Both are volunteer-run:
-   requests are debounced, capped at six results, biased to Toronto, and only sent
-   from three characters up. Attribution sits under the results, which both
-   services ask for. */
+   Addresses come first from the City of Toronto's own address repository (the
+   search behind map.toronto.ca): it is authoritative, tolerates typos, needs no key,
+   and is what the City's open data is geocoded against, so a searched address lands
+   exactly where the City's records put it. OpenStreetMap's copy can be a lot or a
+   street off, and carries postal codes that are sometimes wrong. The City search
+   knows few places by name, so Photon (komoot) runs alongside it for those, falling
+   back to Nominatim when Photon is unreachable. Both are volunteer-run: requests are
+   debounced, capped at six results, biased to Toronto, and only sent from three
+   characters up. Attribution sits under the results, which both services ask for. */
 (function () {
   "use strict";
 
@@ -130,10 +134,56 @@
     });
   }
 
-  function geocode(q, signal) {
+  // Addresses and intersections from the City. Its detail line carries only the
+  // forward sortation area (M5R) -- never a full postal code -- and the ward.
+  var CITY = "https://map.toronto.ca/geoservices/rest/search/rankedsearch";
+  function toronto(q, signal) {
+    return fetch(CITY + "?searchString=" + encodeURIComponent(q), { signal: signal }).then(function (r) {
+      if (!r.ok) throw new Error("toronto " + r.status);
+      return r.json();
+    }).then(function (j) {
+      var res = (j && j.result) || {};
+      var rows = [].concat(res.bestResult || [], res.likelyResults || [], res.restOfResults || []);
+      return rows.filter(function (x) {
+        return (x.featureClass === "Address" || x.featureClass === "Intersection") &&
+          isFinite(x.latitude) && isFinite(x.longitude);
+      }).map(function (x) {
+        var d = String(x.detail || "");
+        var fsa = (d.match(/^([A-Z]\d[A-Z])\b/) || [])[1];
+        var ward = (d.match(/Ward: ([^(]+?)\s*\(/) || [])[1];
+        if (ward) ward = ward.replace(/'S\b/g, "'s"); // the City writes "St. Paul'S"
+        return {
+          lat: +x.latitude, lon: +x.longitude, label: x.key_Desc,
+          detail: [ward, fsa].filter(Boolean).join(", "), bbox: null, source: "city"
+        };
+      });
+    });
+  }
+
+  function osm(q, signal) {
     return photon(q, signal).catch(function (e) {
       if (e && e.name === "AbortError") throw e;
       return nominatim(q, signal);
+    });
+  }
+
+  // Both at once. City results lead; OpenStreetMap ones follow unless they sit within
+  // ~40 m of a City result or share its name, which is the same place twice. Either
+  // service failing on its own just leaves the other's results.
+  function geocode(q, signal) {
+    var soft = function (e) { if (e && e.name === "AbortError") throw e; return null; };
+    return Promise.all([toronto(q, signal).catch(soft), osm(q, signal).catch(soft)]).then(function (both) {
+      var city = both[0], other = both[1];
+      if (!city && !other) throw new Error("no geocoder reachable");
+      city = (city || []).slice(0, LIMIT);
+      var near = function (a, b) {
+        return Math.abs(a.lat - b.lat) < 0.00036 && Math.abs(a.lon - b.lon) < 0.0005;
+      };
+      var key = function (r) { return String(r.label).toLowerCase().replace(/[^a-z0-9]/g, ""); };
+      var extra = (other || []).filter(function (o) {
+        return !city.some(function (c) { return near(c, o) || key(c) === key(o); });
+      });
+      return city.concat(extra).slice(0, LIMIT);
     });
   }
 
@@ -183,7 +233,8 @@
           "<b>" + esc(r.label) + "</b>" +
           (r.detail ? "<span>" + esc(r.detail) + "</span>" : "") + "</li>";
       }).join("") +
-        '<li class="ms-credit">Addresses from ' +
+        '<li class="ms-credit">Addresses from the ' +
+        '<a href="https://open.toronto.ca/" target="_blank" rel="noopener">City of Toronto</a> and ' +
         '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">' +
         "OpenStreetMap</a></li>";
       list.hidden = false;
